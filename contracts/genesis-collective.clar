@@ -106,3 +106,106 @@
     executed: bool,
   }
 )
+
+;; Individual vote records for transparency and audit
+(define-map votes
+  {
+    proposal-id: uint,
+    voter: principal,
+  }
+  {
+    amount: uint,
+    support: bool,
+  }
+)
+
+;; Emergency administration access control
+(define-map emergency-admins
+  principal
+  bool
+)
+
+;; Delegation system for flexible governance participation
+(define-map delegations
+  principal
+  {
+    delegate: principal,
+    amount: uint,
+    expiry: uint,
+  }
+)
+
+;; Return distribution pools for profit sharing
+(define-map return-pools
+  uint
+  {
+    total-amount: uint,
+    distributed-amount: uint,
+    distribution-start: uint,
+    distribution-end: uint,
+    claims: (list 200 principal),
+  }
+)
+
+;; Member claims tracking for return distributions
+(define-map member-claims
+  {
+    member: principal,
+    pool-id: uint,
+  }
+  {
+    amount: uint,
+    claimed: bool,
+  }
+)
+
+;; EMERGENCY GOVERNANCE FUNCTIONS
+
+;; Activate or deactivate emergency governance mode
+(define-public (set-emergency-state (state bool))
+  (begin
+    (asserts! (is-emergency-admin tx-sender) ERR-NOT-AUTHORIZED)
+    (var-set emergency-state state)
+    (ok true)
+  )
+)
+
+;; Grant emergency administrative privileges
+(define-public (add-emergency-admin (admin principal))
+  (begin
+    (asserts! (is-eq tx-sender (var-get dao-admin)) ERR-NOT-AUTHORIZED)
+    (asserts! (not (is-eq admin tx-sender)) ERR-INVALID-PARAMETER)
+    (map-set emergency-admins admin true)
+    (ok true)
+  )
+)
+
+;; DELEGATION & VOTING POWER FUNCTIONS
+
+;; Delegate voting power to another member
+(define-public (delegate-votes
+    (delegate-to principal)
+    (amount uint)
+    (expiry uint)
+  )
+  (let (
+      (caller tx-sender)
+      (member-info (unwrap! (get-member-info caller) ERR-NOT-AUTHORIZED))
+    )
+    (asserts! (not (is-eq delegate-to caller)) ERR-INVALID-DELEGATE)
+    (asserts! (is-some (get-member-info delegate-to)) ERR-INVALID-DELEGATE)
+    (asserts! (>= (get voting-power member-info) amount) ERR-INSUFFICIENT-FUNDS)
+    (asserts! (>= expiry stacks-block-height) ERR-INVALID-PARAMETER)
+
+    (map-set delegations caller {
+      delegate: delegate-to,
+      amount: amount,
+      expiry: expiry,
+    })
+
+    (map-set members caller
+      (merge member-info { voting-power: (- (get voting-power member-info) amount) })
+    )
+    (ok true)
+  )
+)
